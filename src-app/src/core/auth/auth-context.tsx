@@ -302,10 +302,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithGoogle = useCallback(async () => {
     if (!isSupabaseConfigured) throw new Error('Supabase não configurado.');
+    const isNative = Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })
+        .Capacitor?.isNativePlatform?.()
+    );
+    const redirectTo = isNative
+      ? 'com.academia.workout://auth/callback'
+      : `${window.location.origin}/`;
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/`,
+        redirectTo,
         // select_account: mostra o seletor de contas Google (UX amigável);
         // access_type=offline continua pedindo o refresh_token ao provider.
         queryParams: { access_type: 'offline', prompt: 'select_account' },

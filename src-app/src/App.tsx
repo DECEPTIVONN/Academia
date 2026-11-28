@@ -61,6 +61,7 @@ import {
   isSyncKeyLinked,
 } from '@/core/sync/supabase-client';
 import { AuthScreen } from '@/features/auth/AuthScreen';
+import { initNativeOAuth } from '@/lib/native-oauth';
 import { usePersonalSession } from '@/features/personal/personal-auth';
 import { PersonalApp } from '@/features/personal/PersonalApp';
 import { PairingAuthorizeDialog } from '@/features/auth/PairingAuthorizeDialog';
@@ -103,6 +104,9 @@ export function App() {
 function AppContent() {
   const { user, loading: authLoading } = useAuth();
   const personalSession = usePersonalSession();
+  React.useEffect(() => {
+    initNativeOAuth();
+  }, []);
   /* v4.72.1 — durante a checagem da sessão NÃO mostramos a tela de login: ela
      exige rede e, no modo offline, o usuário ficava preso ali (o refresh do
      token pode levar até ~30 s sem sinal). Uma tela de carregamento ocupa esse

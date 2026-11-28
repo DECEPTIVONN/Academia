@@ -1,4 +1,16 @@
-# Changelog do Projeto Academia
+# Changelog
+
+## [v2.4.4] - 2026-05-19
+*Google OAuth nativo via esquema customizado no APK; progresso por último substituindo loja; login por chave de sincronização*
+
+### [Changed]
+- **`android/.../AndroidManifest.xml`:** intent-filter para esquema `com.academia.workout` (deep link OAuth).
+- **`android/.../MainActivity.java`:** captura e expõe deep link ao JS via `NativeDeepLink`.
+- **`src-app/src/core/auth/auth-context.tsx`:** `signInWithGoogle` usa redirect custom scheme no nativo.
+- **`src-app/src/lib/native-oauth.ts`:** aplica sessão Supabase a partir do deep link.
+- **`src-app/src/components/BottomNav.tsx`:** Progresso substitui Loja na barra inferior.
+- **`src-app/src/components/nav-section-items.tsx`:** Loja removida; Progresso por último.
+ do Projeto Academia
 
 > **📋 INSTRUÇÃO OBRIGATÓRIA PARA AGENTES DE IA:** Toda alteração deve ser registrada neste arquivo. Use formato [vX.X.X] - YYYY-MM-DD e tags [Added], [Changed], [Fixed].
 
