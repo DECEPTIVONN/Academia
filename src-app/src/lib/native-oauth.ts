@@ -35,9 +35,19 @@ export function initNativeOAuth(): void {
   if (!isNative) return;
 
   const handler = (url: string) => {
-    void applyOAuthUrl(url);
+    if (!url) return;
+    void applyOAuthUrl(url).then((ok) => {
+      if (ok) import('@capacitor/browser').then(({ Browser }) => {
+        void Browser.close();
+      }).catch(() => {});
+    });
   };
   (window as unknown as { __nativeDeepLink?: (u: string) => void }).__nativeDeepLink = handler;
+
+  // Listener nativo (Capacitor App) para o retorno do OAuth.
+  void import('@capacitor/app')
+    .then(({ App }) => App.addListener('appUrlOpen', (event) => handler(event.url)))
+    .catch(() => {});
 
   try {
     const native = (window as unknown as {

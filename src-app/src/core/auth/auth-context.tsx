@@ -309,16 +309,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const redirectTo = isNative
       ? 'com.academia.workout://auth/callback'
       : `${window.location.origin}/`;
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo,
+        // No APK abrimos o navegador do sistema (Google bloqueia WebView).
+        skipBrowserRedirect: isNative,
         // select_account: mostra o seletor de contas Google (UX amigável);
         // access_type=offline continua pedindo o refresh_token ao provider.
         queryParams: { access_type: 'offline', prompt: 'select_account' },
       },
     });
     if (error) throw formatAuthError(error);
+    if (isNative && data?.url) {
+      const { Browser } = await import('@capacitor/browser');
+      await Browser.open({ url: data.url });
+    }
   }, []);
 
   const signUp = useCallback(async (
