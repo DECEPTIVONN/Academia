@@ -44,11 +44,21 @@ public class MainActivity extends BridgeActivity {
      * v4.83.0 — modo imersivo persistente: o teclado, os diálogos do sistema e
      * o próprio gesto de revelar as barras devolvem a status bar; ao recuperar
      * o foco reaplicamos o estado pedido pelo JS (NativeShell.setFullscreen).
+     * v4.83.1 — também reaplica em onResume, porque o Capacitor/BridgeActivity
+     * pode redefinir a visibilidade das barras do sistema ao voltar ao app.
      */
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && NativeShellPlugin.isFullscreenRequested()) {
+            NativeShellPlugin.applyFullscreen(this, true);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (NativeShellPlugin.isFullscreenRequested()) {
             NativeShellPlugin.applyFullscreen(this, true);
         }
     }

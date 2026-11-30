@@ -3,10 +3,13 @@ package com.academia.workout;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -66,21 +69,65 @@ public class NativeShellPlugin extends Plugin {
         return fullscreenRequested;
     }
 
-    /** Aplica (ou desfaz) o modo imersivo na janela da Activity. */
+    /** Aplica (ou desfaz) o modo imersivo na janela da Activity.
+     *
+     * v4.83.1 — o relato era "botões inferiores ocultos, mas a barra de
+     * status do Android continua ativa". A causa: `WindowInsetsControllerCompat.hide(systemBars())`
+     * sozinho, em alguns aparelhos/versões, não esconde a status bar (ela é
+     * re-exibida pelo tema/janela). Agora combinamos, em camadas:
+     *   1. `setDecorFitsSystemWindows(false)` + cores transparentes — permite
+     *      que o conteúdo se estenda e evita a "faixa" da status bar;
+     *   2. `WindowInsetsControllerCompat.hide(statusBars | navigationBars)`
+     *      com comportamento sticky por swipe;
+     *   3. flags legadas `SYSTEM_UI_FLAG_*` (belt & suspenders) para aparelhos
+     *      antigos em que o controller não basta;
+     *   4. `FLAG_FULLSCREEN` na janela (fallback confiável para a status bar).
+     * No desligamento, tudo é restaurado. */
     public static void applyFullscreen(Activity activity, boolean enabled) {
         if (activity == null) return;
         try {
             Window window = activity.getWindow();
             if (window == null) return;
-            WindowInsetsControllerCompat controller =
-                    WindowCompat.getInsetsController(window, window.getDecorView());
-            if (controller == null) return;
+            View decorView = window.getDecorView();
             if (enabled) {
-                controller.setSystemBarsBehavior(
-                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                controller.hide(WindowInsetsCompat.Type.systemBars());
+                WindowCompat.setDecorFitsSystemWindows(window, false);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                try {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+                    window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                } catch (Exception ignored) { /* janela */ }
+
+                WindowInsetsControllerCompat controller =
+                        WindowCompat.getInsetsController(window, decorView);
+                if (controller != null) {
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(WindowInsetsCompat.Type.statusBars()
+                            | WindowInsetsCompat.Type.navigationBars());
+                }
+
+                int uiFlags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+                decorView.setSystemUiVisibility(uiFlags);
             } else {
-                controller.show(WindowInsetsCompat.Type.systemBars());
+                WindowCompat.setDecorFitsSystemWindows(window, true);
+                try {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                    window.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
+                } catch (Exception ignored) { /* janela */ }
+
+                WindowInsetsControllerCompat controller =
+                        WindowCompat.getInsetsController(window, decorView);
+                if (controller != null) {
+                    controller.show(WindowInsetsCompat.Type.statusBars()
+                            | WindowInsetsCompat.Type.navigationBars());
+                }
+                decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             }
         } catch (Exception ignored) {
             /* janela indisponível: nada a fazer */

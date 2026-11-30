@@ -14,6 +14,18 @@
 
 > **📋 INSTRUÇÃO OBRIGATÓRIA PARA AGENTES DE IA:** Toda alteração deve ser registrada neste arquivo. Use formato [vX.X.X] - YYYY-MM-DD e tags [Added], [Changed], [Fixed].
 
+## [v4.83.1] - 2026-11-30
+
+**APK: corrige a barra de status que permanecia visível em modo tela cheia.**
+
+### Fixed
+
+- **Barra de status do Android continuava ativa em modo tela cheia:** o `WindowInsetsControllerCompat.hide(systemBars())` sozinho, em alguns aparelhos/versões, não escondia a status bar (ela era re-exibida pelo tema/janela), embora a barra de navegação sumisse. `NativeShellPlugin.applyFullscreen` agora combina, em camadas: `setDecorFitsSystemWindows(false)` + cores transparentes, `hide(statusBars | navigationBars)` com comportamento sticky por swipe, flags legadas `SYSTEM_UI_FLAG_*` e `FLAG_FULLSCREEN` na janela. O `MainActivity` reaplica também em `onResume` (além de `onWindowFocusChanged`), porque o Capacitor/BridgeActivity pode redefinir a visibilidade das barras ao voltar ao app.
+
+### Changed
+
+- `android/app/build.gradle`: `versionCode 8` / `versionName "1.0.7"`.
+
 ## [v4.83.0] - 2026-11-29
 
 **APK funcional de verdade: tela cheia imersiva, notificações nativas (mesmo com o app fechado), barra de rolagem oculta, otimizações de WebView e swipe da aba Social abrindo Progresso.**
