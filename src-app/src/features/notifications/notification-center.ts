@@ -9,10 +9,18 @@
  *   • guarda um log local (`academia_notification_log_v1`) por chave, para não
  *     repetir o mesmo aviso (ex.: lembrete de hoje, fim da liga desta semana).
  *
- * LIMITAÇÃO: sem um servidor de push, nada é entregue com o app totalmente
- * fechado. O agendador roda com o app aberto (ou na aba em segundo plano) e
- * recupera avisos perdidos ao voltar para a aba.
+ * LIMITAÇÃO (web): sem um servidor de push, nada é entregue com o app
+ * totalmente fechado. O agendador roda com o app aberto (ou na aba em segundo
+ * plano) e recupera avisos perdidos ao voltar para a aba.
+ *
+ * v4.83.0 — NO APK o WebView não implementa a Notification API (permission fica
+ * "denied" e `new Notification()` não existe), então tudo delega ao plugin
+ * nativo `NativeShell` (canal + permissão do Android + AlarmManager em
+ * `NativeNotifications.java`). Nesse caminho os avisos chegam com o app
+ * FECHADO; os hooks abaixo mantêm a mesma superfície para o resto do app.
  */
+
+import { NativeShell, isNativeAndroid, showNativeNotification } from '@/lib/native-shell';
 
 export const NOTIFICATION_LOG_KEY = 'academia_notification_log_v1';
 /** Um aviso por chave dentro de 7 dias, no máximo. */
@@ -44,18 +52,64 @@ function writeLog(log: LogMap): void {
   }
 }
 
+/* ── APK: permissão vinda do Android (cache síncrono) ──────────────────
+   A UI precisa responder na hora (`notificationSupport()` é síncrono), mas a
+   permissão só é conhecida por uma chamada ao plugin. O cache é preenchido no
+   boot (`refreshNativeNotificationStatus`) e atualizado a cada pedido/envio. */
+let nativeStatus: NotificationSupport | null = null;
+
+/** true quando as notificações devem ir pelo caminho nativo (APK Android). */
+export function isNativeNotificationPath(): boolean {
+  return isNativeAndroid();
+}
+
+/**
+ * Lê a permissão real do Android e atualiza o cache síncrono.
+ * `force` ignora o cache (usar ao abrir as Configurações, quando o usuário pode
+ * ter mudado a permissão fora do app).
+ */
+export async function refreshNativeNotificationStatus(
+  force = false
+): Promise<NotificationSupport> {
+  if (!isNativeAndroid()) return 'unsupported';
+  if (nativeStatus && !force) return nativeStatus;
+  try {
+    const result = await NativeShell.getNotificationStatus();
+    nativeStatus = result?.granted ? 'granted' : 'denied';
+  } catch {
+    nativeStatus = 'denied';
+  }
+  return nativeStatus;
+}
+
 export function notificationSupport(): NotificationSupport {
   if (typeof window === 'undefined') return 'unsupported';
+  /* APK: o WebView não tem Notification API — a resposta vem do Android.
+     Sem leitura ainda, devolve 'default' para a UI oferecer a ativação. */
+  if (isNativeAndroid()) return nativeStatus ?? 'default';
   if (typeof Notification === 'undefined') return 'unsupported';
   return Notification.permission as NotificationSupport;
 }
 
 export function notificationsGranted(): boolean {
+  if (isNativeAndroid()) return nativeStatus === 'granted';
   return notificationSupport() === 'granted';
 }
 
 /** Pede permissão (só quando ainda não decidida). Devolve `true` se concedida. */
 export async function ensureNotificationPermission(): Promise<boolean> {
+  /* APK: permissão POST_NOTIFICATIONS do Android (diálogo do sistema). */
+  if (isNativeAndroid()) {
+    try {
+      const result = await NativeShell.requestNotificationPermission();
+      nativeStatus = result?.granted ? 'granted' : 'denied';
+      return Boolean(result?.granted);
+    } catch {
+      nativeStatus = 'denied';
+      return false;
+    }
+  }
+
   if (typeof Notification === 'undefined') return false;
   if (Notification.permission === 'granted') return true;
   if (Notification.permission === 'denied') return false;
@@ -120,6 +174,17 @@ export interface ShowNotificationInput {
  * registra o envio para não repetir em loop).
  */
 export async function showAppNotification(input: ShowNotificationInput): Promise<boolean> {
+  /* APK: notificação do canal do Android (imediata). */
+  if (isNativeAndroid()) {
+    if (nativeStatus !== 'granted') await refreshNativeNotificationStatus(true);
+    if (nativeStatus !== 'granted') return false;
+    return showNativeNotification({
+      title: input.title,
+      body: input.body,
+      tag: input.tag,
+    });
+  }
+
   if (!notificationsGranted()) return false;
 
   const icon = input.icon ?? '/assets/icons/logo-192.png';

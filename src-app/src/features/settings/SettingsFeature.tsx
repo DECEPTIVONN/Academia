@@ -37,6 +37,7 @@ import {
 import {
   ensureNotificationPermission,
   notificationSupport,
+  refreshNativeNotificationStatus,
   showAppNotification,
 } from '@/features/notifications/notification-center';
 import { PREF_KEYS, readLS, writeLS } from '@/features/profile/profile-data';
@@ -742,6 +743,9 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
   /* v4.67.0 — push real (entrega com o app fechado) */
   const [pushState, setPushState] = useState<PushState | 'checking'>('checking');
 
+  /* v4.83.0 — no APK quem manda é o Android (plugin NativeShell). */
+  const nativeApp = isNativeAndroid();
+
   useEffect(() => {
     let alive = true;
     void pushStatus().then((status) => {
@@ -750,6 +754,12 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
     return () => {
       alive = false;
     };
+  }, []);
+
+  /* v4.83.0-apk — relê a permissão do Android ao abrir as Configurações (o
+     usuário pode tê-la mudado fora do app). Inerte na web. */
+  useEffect(() => {
+    void refreshNativeNotificationStatus(true);
   }, []);
 
   const toggleBackgroundPush = async (checked: boolean) => {
@@ -907,12 +917,22 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
    */
   const enableAlerts = async (): Promise<boolean> => {
     if (notificationSupport() === 'unsupported') {
-      showToast('Este navegador não suporta notificações.', 'error');
+      showToast(
+        nativeApp
+          ? 'Este aparelho não permite notificações do app.'
+          : 'Este navegador não suporta notificações.',
+        'error'
+      );
       return false;
     }
     const granted = await ensureNotificationPermission();
     if (!granted) {
-      showToast('Permissão negada — libere as notificações nas preferências do navegador.', 'error');
+      showToast(
+        nativeApp
+          ? 'Permissão negada — libere as notificações do Evo Fit nas configurações do Android.'
+          : 'Permissão negada — libere as notificações nas preferências do navegador.',
+        'error'
+      );
       return false;
     }
     if (readLS(PREF_KEYS.notifications) !== 'true') togglePref('notifications', true);
@@ -998,6 +1018,19 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
   const toggleNotifications = async (checked: boolean) => {
     if (!checked) {
       togglePref('notifications', false);
+      return;
+    }
+    /* APK: permissão POST_NOTIFICATIONS do Android (o WebView não tem a
+       Notification API — `typeof Notification === 'undefined'` aqui). */
+    if (nativeApp) {
+      const granted = await ensureNotificationPermission();
+      togglePref('notifications', granted);
+      showToast(
+        granted
+          ? 'Notificações ativadas! O Android entrega seus avisos mesmo com o app fechado.'
+          : 'Permissão negada — libere as notificações do Evo Fit nas configurações do Android.',
+        granted ? 'success' : 'error'
+      );
       return;
     }
     if (typeof Notification === 'undefined') {
@@ -2758,9 +2791,15 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
             <div className="set-card__head">
               <div>
                 <div className="set-card__eyebrow">SISTEMA</div>
-                <h3 className="set-card__title">Notificações do Sistema & Segundo Plano (PWA)</h3>
+                <h3 className="set-card__title">
+                  {nativeApp
+                    ? 'Notificações do Sistema'
+                    : 'Notificações do Sistema & Segundo Plano (PWA)'}
+                </h3>
                 <p className="set-card__desc">
-                  Permita os avisos do navegador e escolha o que receber.
+                  {nativeApp
+                    ? 'Permita os avisos do Android e escolha o que receber.'
+                    : 'Permita os avisos do navegador e escolha o que receber.'}
                 </p>
               </div>
             </div>
@@ -2771,7 +2810,9 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
                   <div>
                     <span className="set-toggle__label">Permitir notificações</span>
                     <span className="set-toggle__desc">
-                      Solicita permissão do navegador para enviar notificações
+                      {nativeApp
+                        ? 'Solicita permissão do Android para enviar notificações'
+                        : 'Solicita permissão do navegador para enviar notificações'}
                     </span>
                   </div>
                 </div>
@@ -2784,6 +2825,28 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
                   <span className="set-switch__track" />
                 </label>
               </div>
+              {nativeApp ? (
+                /* APK: a entrega com o app fechado é feita pelo alarme do
+                   Android (native-app), não por push do servidor — o WebView
+                   nem tem PushManager. Mostra o estado, sem botão para ligar. */
+                <div className="set-toggle">
+                  <div className="set-toggle__info">
+                    <span className="set-toggle__icon">{SvgGlobe}</span>
+                    <div>
+                      <span className="set-toggle__label">Avisos com o app fechado</span>
+                      <span className="set-toggle__desc">
+                        {prefs.notifications
+                          ? 'Ativo — o Android entrega seus lembretes mesmo com o app fechado'
+                          : 'Ative as notificações acima para receber com o app fechado'}
+                      </span>
+                    </div>
+                  </div>
+                  <label className="set-switch">
+                    <input type="checkbox" checked={prefs.notifications} disabled readOnly />
+                    <span className="set-switch__track" />
+                  </label>
+                </div>
+              ) : (
               <div className="set-toggle">
                 <div className="set-toggle__info">
                   <span className="set-toggle__icon">{SvgGlobe}</span>
@@ -2816,6 +2879,7 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
                   <span className="set-switch__track" />
                 </label>
               </div>
+              )}
               <div className="set-toggle">
                 <div className="set-toggle__info">
                   <span className="set-toggle__icon">{SvgBell}</span>
@@ -2833,7 +2897,12 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
                     void (async () => {
                       const granted = await ensureNotificationPermission();
                       if (!granted) {
-                        showToast('Permita notificações no navegador para testar.', 'error');
+                        showToast(
+                          nativeApp
+                            ? 'Permita as notificações do Evo Fit nas configurações do Android para testar.'
+                            : 'Permita notificações no navegador para testar.',
+                          'error'
+                        );
                         return;
                       }
                       const ok = await showAppNotification({
@@ -2971,8 +3040,9 @@ export function useSettingsGroup({ devMode, onToggleDevMode }: SettingsGroupProp
               {describeNextNotice()}
             </p>
             <p className="set-note" style={{ marginTop: 6 }}>
-              Os avisos são enviados com o app aberto ou em segundo plano recente
-              — a entrega com o app fechado depende de push do servidor.
+              {nativeApp
+                ? 'Os avisos são entregues pelo Android, mesmo com o app fechado — reabrir o app rearma os lembretes dos próximos dias.'
+                : 'Os avisos são enviados com o app aberto ou em segundo plano recente — a entrega com o app fechado depende de push do servidor.'}
             </p>
           </section>
         </>

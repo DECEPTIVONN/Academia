@@ -17,9 +17,13 @@
  *    `!isStandalone()` desarmava tudo e a opção não fazia nada no app
  *    instalado. Onde a API não existe (iOS Safari, que só a implementa em
  *    `<video>`), nada é armado.
+ *  • v4.83.0 — NO APK a Fullscreen API não existe no WebView: aqui a pref
+ *    liga o modo imersivo NATIVO logo no boot (plugin NativeShell), sem
+ *    depender de gesto. Desligar a pref devolve as barras do sistema.
  */
 
 import { PREF_KEYS, readLS } from '@/features/profile/profile-data';
+import { isNativeAndroid, setNativeFullscreen } from '@/lib/native-shell';
 
 /** Eventos de gesto (pointer + touch + clique), em capture. */
 const GESTURE_EVENTS = ['pointerdown', 'touchstart', 'click'] as const;
@@ -66,6 +70,12 @@ function onGesture(): void {
 function arm(): void {
   if (armed) return;
   if (readLS(PREF_KEYS.autoFullscreen) !== 'true') return;
+  /* APK: modo imersivo nativo, aplicado na hora (sem esperar gesto). */
+  if (isNativeAndroid()) {
+    armed = true;
+    void setNativeFullscreen(true);
+    return;
+  }
   if (!canUseFullscreen()) return;
   armed = true;
   for (const ev of GESTURE_EVENTS) {
@@ -76,6 +86,11 @@ function arm(): void {
 function disarm(): void {
   if (!armed) return;
   armed = false;
+  /* APK: desligar a pref devolve as barras do sistema. */
+  if (isNativeAndroid()) {
+    void setNativeFullscreen(false);
+    return;
+  }
   for (const ev of GESTURE_EVENTS) {
     document.removeEventListener(ev, onGesture, true);
   }

@@ -14,6 +14,40 @@
 
 > **📋 INSTRUÇÃO OBRIGATÓRIA PARA AGENTES DE IA:** Toda alteração deve ser registrada neste arquivo. Use formato [vX.X.X] - YYYY-MM-DD e tags [Added], [Changed], [Fixed].
 
+## [v4.83.0] - 2026-11-29
+
+**APK funcional de verdade: tela cheia imersiva, notificações nativas (mesmo com o app fechado), barra de rolagem oculta, otimizações de WebView e swipe da aba Social abrindo Progresso.**
+
+### Fixed
+
+- **Swipe abria a Loja em vez do Progresso:** `SECTIONS_ORDER` continuava na ordem antiga (`progresso` no índice 0, `loja` no 4), enquanto a BottomNav já era Treinos/Início/Social/Progresso. Deslizar a partir de Social avançava para o índice 4 → **Loja**. A ordem agora é `['treinos','dashboard','social','progresso','loja']` (`src-app/src/App.tsx`) e os slides do `.section-strip` foram movidos para a mesma sequência, então o swipe abre a seção vizinha correta em ambos os sentidos (Loja segue acessível pela sidebar/busca).
+- **Tela cheia não funcionava no APK:** o WebView Android não implementa a Fullscreen API (`requestFullscreen` não existe), então o botão e a pref de tela cheia automática não faziam nada. `lib/fullscreen.ts` e `lib/auto-fullscreen.ts` agora delegam ao plugin nativo (`setFullscreen`) quando rodam no APK; na web o caminho antigo continua idêntico.
+- **Notificações não funcionavam no APK:** o WebView não tem `Notification`, então a permissão ficava sempre "denied". `notification-center.ts` passa a usar o canal/permissão do Android e `showAppNotification` posta pelo `NotificationManagerCompat`.
+
+### Added
+
+- **`android/.../NativeShellPlugin.java` (plugin local `NativeShell`):** `setFullscreen`/`getFullscreen` (modo imersivo com `WindowInsetsControllerCompat`, barras reveláveis com swipe de borda), `getNotificationStatus`/`requestNotificationPermission` (POST_NOTIFICATIONS no Android 13+), `notify` (aviso imediato), `scheduleNotifications`/`cancelNotifications` e `openNotificationSettings`. Registrado no `MainActivity.onCreate` como o `AppUpdaterPlugin` — sem dependência npm nova.
+- **`android/.../NativeNotifications.java`:** canal `evofit_avisos`, envio, plano de avisos no `AlarmManager` (`setAndAllowWhileIdle`, inexato, sem exigir permissão de alarmes exatos) e persistência do plano em SharedPreferences.
+- **`android/.../NotificationAlarmReceiver.java` e `NotificationBootReceiver.java`:** disparam o aviso agendado e rearmam o plano depois do reboot/atualização do APK.
+- **`android/app/src/main/res/drawable/ic_stat_notify.xml`:** ícone monocromático da barra de status.
+- **`src-app/src/lib/native-shell.ts`:** ponte tipada com o plugin (`isNativeAndroid`, `initNativeShell`, `FULLSCREEN_CHANGED_EVENT`) — inerte na web.
+- **`src-app/src/styles/native-app.css`:** CSS exclusivo do APK, escopado em `html.is-native-app`.
+
+### Changed
+
+- **`AndroidManifest.xml`:** `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, os dois receivers e `android:hardwareAccelerated="true"`.
+- **`MainActivity.java`:** WebView sem overscroll/scrollbars e com fundo escuro desde o primeiro frame; `onWindowFocusChanged` reaplica a tela cheia quando o teclado/diálogos devolvem as barras.
+- **`scheduler.ts`:** no APK o tick de 60s não posta nada (evita aviso duplicado) — só mantém o plano nativo em dia (`syncNativeNotifications`, com dedupe por assinatura): motivacional 12:00 e lembrete do horário escolhido nos próximos 7 dias + avisos de fim de liga. Também escuta `academia:lock-prefs-changed` para reagir à troca do horário do lembrete.
+- **`native-app.css` + boot:** no APK a barra de rolagem some (inclusive o thumb com degradê do thememanager legado), sem overscroll/tap azul, Ken Burns e partículas desligados e blur de backdrop removido da navbar fixa e do overlay do fundo — efeitos que repintavam a tela inteira durante a rolagem.
+- **`SettingsFeature.tsx`:** textos de notificações adaptados ao APK (permissão do Android, "Avisos com o app fechado" em vez do push do servidor) e estado do toggle lido da permissão nativa.
+- **`android/app/build.gradle`:** `versionCode 7` / `versionName "1.0.6"`.
+
+### Verificação
+
+`npm --prefix src-app run build` (tsc -b + vite build) OK. Build Android não executado localmente (sem Android SDK/Gradle configurado nesta máquina) — o workflow `android-build.yml` roda `cap sync` + `assembleDebug`.
+
+---
+
 ## [v4.82.1] - 2026-11-26
 
 **Login com Google oculto no APK (evita redirect OAuth que falha por DNS) e uso de e-mail/senha + modo teste no app nativo.**

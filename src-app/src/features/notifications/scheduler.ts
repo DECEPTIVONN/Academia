@@ -14,9 +14,14 @@
  * O mestre é `PREF_KEYS.notifications` (o toggle de permissão nas
  * Configurações). Sem permissão do navegador, nada é enviado.
  *
- * LIMITAÇÃO: entrega com o app fechado exigiria push de servidor. Aqui os
+ * LIMITAÇÃO (web): entrega com o app fechado exigiria push de servidor. Aqui os
  * avisos aparecem com o app aberto/em segundo plano; ao reabrir, o tick
  * recupera o que estava vencido (respeitando o dedupe por dia/janela).
+ *
+ * v4.83.0 — NO APK o tick NÃO posta notificações: quem entrega é o
+ * AlarmManager nativo (NativeNotifications.java), inclusive com o app fechado.
+ * Aqui o tick só mantém o PLANO nativo em dia (`syncNativeNotifications`) —
+ * senão o mesmo aviso apareceria duas vezes (alarme + tick).
  */
 
 import { getStreak, loadLocalData, today } from '@/core/db/queries';
@@ -29,11 +34,18 @@ import {
 } from '@/features/social/league-window';
 import { buildLeagueEnd, buildMotivation, buildWorkoutReminder } from './messages';
 import {
+  isNativeNotificationPath,
   markNotificationSent,
   notificationsGranted,
+  refreshNativeNotificationStatus,
   showAppNotification,
   wasNotificationSent,
 } from './notification-center';
+import {
+  cancelNativeNotifications,
+  scheduleNativeNotifications,
+  type NativeNotificationItem,
+} from '@/lib/native-shell';
 
 const TICK_MS = 60 * 1000;
 /** Antecedência do aviso de fim de liga. */
@@ -130,6 +142,134 @@ export function describeNextNotice(now: Date = new Date()): string {
   return `Próximo aviso: ${when} · ${next.label}`;
 }
 
+/* ── APK: plano do AlarmManager ───────────────────────────────────────
+   O WebView não entrega avisos com o app fechado; o Android entrega. Aqui
+   montamos a lista dos próximos avisos (ids estáveis por tipo+dia) e o
+   NativeShellPlugin agenda cada um como um alarme inexato no sistema.
+   Os ids são fixos por posição no horizonte de dias para que reagendar
+   SUBSTITUA o alarme anterior em vez de acumular. */
+
+/** Horizonte do plano diário (motivacional + lembrete). */
+const NATIVE_PLAN_DAYS = 7;
+const NATIVE_MOTIVATION_ID = 1000;
+const NATIVE_REMINDER_ID = 2000;
+const NATIVE_WEEKLY_ID = 3001;
+const NATIVE_MONTHLY_ID = 3002;
+
+function dayKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** Avisos que o Android deve entregar sozinho nos próximos dias. */
+export function buildNativePlan(now: Date = new Date()): NativeNotificationItem[] {
+  const prefs = readingPrefs();
+  if (!prefs.master) return [];
+
+  const items: NativeNotificationItem[] = [];
+  const { hour, minute } = parseTime(prefs.reminderTime);
+
+  for (let offset = 0; offset < NATIVE_PLAN_DAYS; offset += 1) {
+    const day = new Date(now);
+    day.setDate(day.getDate() + offset);
+    const dateKey = dayKey(day);
+
+    if (prefs.messages) {
+      const at = atHour(day, MOTIVATION_HOUR);
+      if (at.getTime() > now.getTime() && !wasNotificationSent(`motivation:${dateKey}`)) {
+        /* Dia futuro: sem treino/streak conhecidos — a frase é a genérica. */
+        const copy = buildMotivation({ dateKey, streak: 0, trainedToday: false });
+        items.push({
+          id: NATIVE_MOTIVATION_ID + offset,
+          at: at.getTime(),
+          title: copy.title,
+          body: copy.body,
+          tag: copy.tag,
+        });
+      }
+    }
+
+    if (prefs.reminder) {
+      const at = atHour(day, hour, minute);
+      if (at.getTime() > now.getTime() && !wasNotificationSent(`reminder:${dateKey}`)) {
+        const copy = buildWorkoutReminder({
+          time: prefs.reminderTime,
+          streak: 0,
+          dateKey,
+        });
+        items.push({
+          id: NATIVE_REMINDER_ID + offset,
+          at: at.getTime(),
+          title: copy.title,
+          body: copy.body,
+          tag: copy.tag,
+        });
+      }
+    }
+  }
+
+  if (prefs.leagues) {
+    const weekly = weeklyLeagueWindow(now);
+    const weeklyAt = weekly.end.getTime() - WEEKLY_WARNING_MS;
+    if (weeklyAt > now.getTime() && !wasNotificationSent(`league-weekly:${weekly.end.toISOString()}`)) {
+      const copy = buildLeagueEnd({ cycle: 'weekly', msLeft: WEEKLY_WARNING_MS });
+      items.push({
+        id: NATIVE_WEEKLY_ID,
+        at: weeklyAt,
+        title: copy.title,
+        body: copy.body,
+        tag: copy.tag,
+      });
+    }
+
+    const monthly = monthlyLeagueWindow(now);
+    const monthlyAt = monthly.end.getTime() - MONTHLY_WARNING_MS;
+    if (monthlyAt > now.getTime() && !wasNotificationSent(`league-monthly:${monthly.end.toISOString()}`)) {
+      const copy = buildLeagueEnd({ cycle: 'monthly', msLeft: MONTHLY_WARNING_MS });
+      items.push({
+        id: NATIVE_MONTHLY_ID,
+        at: monthlyAt,
+        title: copy.title,
+        body: copy.body,
+        tag: copy.tag,
+      });
+    }
+  }
+
+  return items;
+}
+
+/** Assinatura do último plano enviado ao Android (evita reagendar à toa). */
+let nativePlanKey = '';
+
+/**
+ * Sincroniza o plano nativo quando algo muda (boot, prefs, permissão, voltar
+ * ao app). Sem permissão/mestre desligado, cancela tudo.
+ */
+export async function syncNativeNotifications(force = false): Promise<void> {
+  if (!isNativeNotificationPath()) return;
+  try {
+    await refreshNativeNotificationStatus(force);
+    const prefs = readingPrefs();
+    if (!prefs.master || !notificationsGranted()) {
+      if (nativePlanKey !== '') {
+        nativePlanKey = '';
+        await cancelNativeNotifications();
+      }
+      return;
+    }
+
+    const plan = buildNativePlan();
+    const key = plan.map((item) => `${item.id}:${item.at}`).join('|');
+    if (!force && key === nativePlanKey) return;
+    nativePlanKey = key;
+    await scheduleNativeNotifications(plan);
+  } catch (err) {
+    console.warn('[notifications] plano nativo indisponível', err);
+  }
+}
+
 let running = false;
 
 /**
@@ -140,6 +280,13 @@ export async function runNotificationTick(now: Date = new Date()): Promise<strin
   if (running || typeof window === 'undefined') return [];
   running = true;
   try {
+    /* APK: quem entrega é o alarme nativo (também com o app fechado). Aqui
+       só mantemos o plano em dia — postar aqui duplicaria o aviso. */
+    if (isNativeNotificationPath()) {
+      await syncNativeNotifications();
+      return [];
+    }
+
     const prefs = readingPrefs();
     if (!prefs.master || !notificationsGranted()) return [];
 
@@ -246,11 +393,17 @@ export function startNotificationScheduler(): () => void {
     if (document.visibilityState === 'visible') void runNotificationTick();
   };
   const onPrefs = () => void runNotificationTick();
+  /* O horário do lembrete e a pref de liga vivem no lock-store/prefs; os dois
+     disparam este evento. */
+  const onLockPrefs = () => void runNotificationTick();
 
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('online', onVisible);
   window.addEventListener('focus', onVisible);
   window.addEventListener('academia:prefs-changed', onPrefs);
+  window.addEventListener('academia:lock-prefs-changed', onLockPrefs);
+  /* APK: arma os alarmes já no boot (app aberto = plano em dia). */
+  void syncNativeNotifications(true);
   /* Primeira checagem depois do boot (deixa o banco carregar). */
   const bootTimer = window.setTimeout(() => void runNotificationTick(), 5000);
 
@@ -261,6 +414,7 @@ export function startNotificationScheduler(): () => void {
     window.removeEventListener('online', onVisible);
     window.removeEventListener('focus', onVisible);
     window.removeEventListener('academia:prefs-changed', onPrefs);
+    window.removeEventListener('academia:lock-prefs-changed', onLockPrefs);
     stopScheduler = null;
   };
 

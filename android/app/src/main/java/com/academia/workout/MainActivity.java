@@ -1,8 +1,10 @@
 package com.academia.workout;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -16,6 +18,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         /* v4.75.0 — auto-update do APK: plugin local (não vem de npm). */
         registerPlugin(AppUpdaterPlugin.class);
+        /* v4.83.0 — tela cheia + notificações nativas (WebView não tem nem
+           Fullscreen API nem Notification API). */
+        registerPlugin(NativeShellPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Captura a URL de lançamento (deep link do OAuth).
@@ -25,6 +30,26 @@ public class MainActivity extends BridgeActivity {
         WebView wv = (WebView) (getBridge() != null ? getBridge().getWebView() : null);
         if (wv != null) {
             wv.addJavascriptInterface(new DeepLinkBridge(), "NativeDeepLink");
+            /* v4.83.0-perf — casca do APK: sem overscroll/scrollbar do WebView
+               (a rolagem acontece dentro das seções) e fundo escuro desde o
+               primeiro frame, para não piscar branco no boot. */
+            wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            wv.setVerticalScrollBarEnabled(false);
+            wv.setHorizontalScrollBarEnabled(false);
+            wv.setBackgroundColor(Color.parseColor("#0B0B10"));
+        }
+    }
+
+    /**
+     * v4.83.0 — modo imersivo persistente: o teclado, os diálogos do sistema e
+     * o próprio gesto de revelar as barras devolvem a status bar; ao recuperar
+     * o foco reaplicamos o estado pedido pelo JS (NativeShell.setFullscreen).
+     */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && NativeShellPlugin.isFullscreenRequested()) {
+            NativeShellPlugin.applyFullscreen(this, true);
         }
     }
 

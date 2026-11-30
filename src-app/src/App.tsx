@@ -71,9 +71,10 @@ import { clearPairingCodeFromUrl, readPairingCodeFromUrl } from '@/features/auth
 import { startNotificationScheduler } from '@/features/notifications/scheduler';
 import { BootErrorBoundary } from '@/main';
 /* Ordem canônica das seções (ordem dos slides na fita + swipe) */
-
-/* Ordem canônica das seções (ordem dos slides na fita + swipe) */
-const SECTIONS_ORDER: SectionType[] = ['progresso', 'treinos', 'dashboard', 'social', 'loja'];
+/* v4.83.0 — a ordem precisa ser EXATAMENTE a da BottomNav (Treinos, Início,
+   Social, Progresso) + Loja no fim: o swipe avança `idx ± 1` na fita e com
+   `progresso` em 0 deslizar a partir de Social abria a LOJA. */
+const SECTIONS_ORDER: SectionType[] = ['treinos', 'dashboard', 'social', 'progresso', 'loja'];
 
 /* Desktop ≥1024px: fita estática (x=0) + transição vertical do conteúdo */
 const isDesktopNav = (): boolean =>
@@ -970,10 +971,9 @@ function AppShell() {
                 x (springs interrompíveis — a transition transform do CSS
                 legado é anulada em shell.css). */}
             <motion.div className="section-strip" data-active={activeSection} style={{ x: stripX }}>
-              <div className="section-slide" data-section="progresso">
-                <ProgressoFeature />
-              </div>
-
+              {/* ORDEM DOS SLIDES = SECTIONS_ORDER (v4.83.0): Treinos, Início,
+                  Social, Progresso, Loja — a mesma da BottomNav, para o swipe
+                  abrir a seção vizinha correta. */}
               {/* .section-slide wrapper 1:1 com o legado (treino.html: cada
                   slide envolve .treino-container > .main-section) — ativa a
                   regra .section-slide .treino-container{padding-bottom:260px}
@@ -998,6 +998,12 @@ function AppShell() {
                   + modais; o scroll acontece dentro do .section-slide. */}
               <div className="section-slide" data-section="social">
                 <SocialFeature />
+              </div>
+
+              {/* Progresso depois de Social (ordem da BottomNav): deslizar à
+                  direita em Social abre Progresso, como o usuário espera. */}
+              <div className="section-slide" data-section="progresso">
+                <ProgressoFeature />
               </div>
 
               {/* Placeholder .section-coming-soon — estrutura 1:1 com

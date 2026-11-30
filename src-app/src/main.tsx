@@ -12,8 +12,13 @@ import './styles/modal-motion.css';
 // ÚLTIMO CSS para vencer a cascata legada sem espalhar !important.
 import './styles/mobile-fit.css';
 import './styles/desktop-ux.css';
+// v4.83.0-apk — CSS exclusivo do APK (tudo escopado em html.is-native-app):
+// barra de rolagem oculta, sem overscroll/tap-highlight e sem os efeitos
+// decorativos caros do WebView. Precisa ser o ÚLTIMO import de CSS.
+import './styles/native-app.css';
 import App from './App.tsx';
 import { bootstrap } from '@/core/db/bootstrap';
+import { initNativeShell } from '@/lib/native-shell';
 import { initAutoFullscreen } from '@/lib/auto-fullscreen';
 import { initBackgroundMusic } from '@/lib/background-music';
 import { initAudioEngine } from '@/features/music/audio-engine';
@@ -76,6 +81,9 @@ export class BootErrorBoundary extends Component<{ children: ReactNode }, { fail
   }
 }
 
+// v4.83.0-apk — marca <html class="is-native-app"> antes do primeiro render
+// (CSS do APK) e prepara a casca nativa.
+initNativeShell();
 // Captura do beforeinstallprompt (instalação PWA) + tela cheia automática
 // no primeiro clique/toque (v4.4.0) — precisam estar ativos antes do render.
 initPwaInstall();

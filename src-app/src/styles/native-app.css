@@ -1,0 +1,91 @@
+/* ============================================================
+   native-app.css — casca do APK Android (v4.83.0)
+   ============================================================
+   TUDO aqui é escopado em `html.is-native-app`, classe adicionada pelo
+   `initNativeShell()` (lib/native-shell.ts) antes do primeiro render. Na web,
+   no PWA e no desktop nada se aplica.
+
+   Por que existe: dentro do WebView do APK três coisas ficam "de site":
+   1) a barra de rolagem do sistema aparece em TODA área rolável (o legado
+      ainda pinta um thumb com degradê); no app nativo ela deve sumir;
+   2) o efeito elástico/overscroll e o retângulo azul do tap-highlight
+      denunciam o navegador e custam frames durante o arrasto;
+   3) os efeitos decorativos contínuos (Ken Burns + partículas + blur de
+      backdrop em barra fixa) repintam a tela inteira o tempo todo — no
+      WebView isso aparece como travadas ao rolar. Aqui eles são desligados;
+      o visual (imagem, gradiente, cores) continua igual.
+   ============================================================ */
+
+/* ── 1. Barra de rolagem oculta ─────────────────────────────── */
+html.is-native-app,
+html.is-native-app * {
+  scrollbar-width: none;      /* WebView/Chrome moderno */
+  -ms-overflow-style: none;   /* motores antigos */
+}
+html.is-native-app::-webkit-scrollbar,
+html.is-native-app *::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+/* O thememanager legado injeta o thumb com degradê e !important
+   (globals.css) — sem este bloco ele reapareceria por cima da regra acima. */
+html.is-native-app::-webkit-scrollbar-thumb,
+html.is-native-app *::-webkit-scrollbar-thumb {
+  background: transparent !important;
+  display: none !important;
+}
+
+/* ── 2. Comportamento de app (sem overscroll/tap azul) ─────── */
+html.is-native-app {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html.is-native-app body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  /* Só remove o atraso/zoom de duplo toque; pan e pinça seguem normais. */
+  touch-action: manipulation;
+}
+
+/* Imagens não entram no arrasto nativo do WebView (fantasma ao arrastar). */
+html.is-native-app img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* ── 3. Fundo dinâmico sem animação contínua ───────────────── */
+/* Ken Burns: mantém o enquadramento (scale 1.05 do 0%) e para o loop. */
+html.is-native-app .cr-bg-layer {
+  animation: none;
+  transform: scale(1.05);
+  will-change: auto;
+}
+/* Partículas ascendentes: puro enfeite em loop infinito. */
+html.is-native-app .cr-particle {
+  display: none;
+}
+/* Blur de tela inteira atrás de tudo: caro e imperceptível sobre a foto. */
+html.is-native-app .cr-bg-overlay,
+html.is-native-app .cr-bg-container.bg-blurred .cr-bg-overlay {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ── 4. Barras fixas sem blur ──────────────────────────────── */
+/* O backdrop-filter da navbar inferior é recalculado a cada frame de rolagem
+   (barra fixa de largura total). O fundo dela já é rgba(10, 8, 20, 0.92) —
+   praticamente opaco —, então remover o blur não muda o visual.
+   O modo oval já zera o blur por conta própria (shell.css). */
+html.is-native-app .bottom-nav,
+html.is-native-app .perfil-overlay__header {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.is-native-app .bottom-nav {
+  /* Promove a barra a camada própria desde o primeiro paint (mesmo motivo do
+     bloco v4.14.0 do shell.css) sem depender do blur para isso. */
+  will-change: transform;
+}
